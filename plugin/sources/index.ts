@@ -525,9 +525,13 @@ class MakePathWrappers extends BaseCommand {
           packageLocation,
           pkg.manifest.bin[bin],
         )
+        // Without a shebang, bash runs the wrapper by forking and
+        // re-initialising itself in the child. On Darwin that re-initialisation
+        // calls CoreFoundation (via libintl's setlocale), which is not fork-safe
+        // and intermittently segfaults. A shebang forces a clean exec instead.
         await xfs.writeFilePromise(
           path.join(this.binWrappersOutDirectory, bin),
-          `node ${resolvedBinPath} "$@"`,
+          `#!/bin/sh\nexec node "${resolvedBinPath}" "$@"\n`,
           {
             mode: 0o755,
           },
