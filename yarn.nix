@@ -9,8 +9,8 @@
 stdenv.mkDerivation {
   name = "yarn-berry";
   src = fetchzip {
-    url = "https://github.com/yarnpkg/berry/archive/8452bc2b89e8cad69895d4fc8ba5f4363c7f0dcf.tar.gz";
-    sha256 = "sha256-irrXN5EgOm2vjAw9qZKfrvF1Joa/E5QDA3kBVhw4TaQ=";
+    url = "https://github.com/yarnpkg/berry/archive/923f69827c77fe5cf4f6c28c0cab3c02a256abf0.tar.gz";
+    sha256 = "sha256-pO89wh17cW9/RGKjo70yiefr+9nlJAQs4ZEdUnzdgQM=";
   };
 
   phases = [
@@ -25,7 +25,7 @@ stdenv.mkDerivation {
   ];
 
   buildInputs = [
-    yarn
+    (yarn.override { inherit nodejs; })
     rsync
     nodejs
   ];
@@ -46,4 +46,5 @@ stdenv.mkDerivation {
     chmod +x $out/bin/yarn
     patchShebangs $out/bin/yarn
   '';
+  meta.mainProgram = "yarn";
 }

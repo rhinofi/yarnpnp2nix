@@ -327,10 +327,13 @@ class GeneratePnpFile extends BaseCommand {
       Filename.pnpCjs,
     )
 
-    const pnpFallbackMode = project.configuration.get(`pnpFallbackMode`)
+    const pnpFallbackMode = project.configuration.sources.has(`pnpFallbackMode`)
+      ? project.configuration.get(`pnpFallbackMode`).trim()
+      : `none`
 
     const dependencyTreeRoots = [] // project.workspaces.map(({anchoredLocator}) => ({name: structUtils.stringifyIdent(anchoredLocator), reference: anchoredLocator.reference}));
-    const enableTopLevelFallback = pnpFallbackMode !== `none`
+    const enableTopLevelFallback = pnpFallbackMode !== ``
+      && pnpFallbackMode !== `none`
     const fallbackPool = new Map()
     const ignorePattern = miscUtils.buildIgnorePattern([
       `.yarn/sdks/**`,
@@ -522,9 +525,13 @@ class MakePathWrappers extends BaseCommand {
           packageLocation,
           pkg.manifest.bin[bin],
         )
+        // Without a shebang, bash runs the wrapper by forking and
+        // re-initialising itself in the child. On Darwin that re-initialisation
+        // calls CoreFoundation (via libintl's setlocale), which is not fork-safe
+        // and intermittently segfaults. A shebang forces a clean exec instead.
         await xfs.writeFilePromise(
           path.join(this.binWrappersOutDirectory, bin),
-          `node ${resolvedBinPath} "$@"`,
+          `#!/bin/sh\nexec node "${resolvedBinPath}" "$@"\n`,
           {
             mode: 0o755,
           },
@@ -670,18 +677,19 @@ export default {
       const packageManifest: any = {}
 
       for (const [__, pkg] of project.storedPackages) {
-        const isPatch = pkg.reference?.startsWith?.('patch:')
         // include virtual packages so that peerDependencies work easily
         const isVirtual = structUtils.isVirtualLocator(pkg)
         // if (structUtils.isVirtualLocator(pkg)) {
         //   continue
         // }
 
-        const canonicalPackage = isVirtual
+        const canonicalPackage = (isVirtual
           ? project.storedPackages.get(
             structUtils.devirtualizeLocator(pkg).locatorHash,
           )
-          : pkg
+          : pkg) ?? pkg
+
+        const isPatch = canonicalPackage.reference?.startsWith?.('patch:')
 
         const linker = linkers.find(linker =>
           linker.supportsPackage(canonicalPackage, linkerOptions)
@@ -721,28 +729,31 @@ export default {
           : (localPathRelative != null ? localPathRelative : null)
         const bin = pkg.bin != null ? Object.fromEntries(pkg.bin) : null
 
-        const shouldBeUnplugged = src != null
+        const isSourcePatch = src != null && isPatch
+
+        const customPackageData = installer != null
+          ? getCustomData(installer).store.get(canonicalPackage.locatorHash)
+          : null
+
+        const shouldBeUnplugged = src != null && !isSourcePatch
           ? true
           // @ts-expect-error
           : (installer?.shouldBeUnplugged != null
-            ? getCustomData(installer).store.get(pkg.locatorHash) != null
+            ? customPackageData != null
               // @ts-expect-error
               ? installer.shouldBeUnplugged(
-                pkg,
-                getCustomData(installer).store.get(pkg.locatorHash),
+                canonicalPackage,
+                customPackageData,
                 project.getDependencyMeta(
-                  structUtils.isVirtualLocator(pkg)
-                    ? structUtils.devirtualizeLocator(pkg)
-                    : pkg,
-                  pkg.version,
+                  canonicalPackage,
+                  canonicalPackage.version,
                 ),
               )
               : false
             : true)
 
-        const willOutputBeZip = !src && !shouldBeUnplugged
-
-        const isSourcePatch = src != null && pkg.reference.startsWith('patch:')
+        const willOutputBeZip = (src == null || isSourcePatch)
+          && !shouldBeUnplugged
 
         let installCondition = null
 
